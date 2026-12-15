@@ -2,7 +2,7 @@
 
 Это сайт сети ресторанов Star Burger. Здесь можно заказать превосходные бургеры с доставкой на дом.
 
-Ссылка на сайт [Star Burger](https://mwebportal.ru/)
+Ссылка на сайт [Star Burger](https://mmwebportal.ru/)
 
 ![скриншот сайта](https://dvmn.org/filer/canonical/1594651635/686/)
 
@@ -61,6 +61,7 @@ pip install -r requirements.txt
 SECRET_KEY=django-insecure-0if40nf4nf93n4
 YANDEX_GEOCODER_API_KEY=geocoder-api-key
 ROLLBAR_ACCESS_TOKEN='ваш_токен'
+ROLLBAR_ENVIRONMENT=production
 DB_URL=postgres://ПОЛЬЗОВАТЕЛЬ:ПАРОЛЬ@ХОСТ:ПОРТ/ИМЯ_БАЗЫ
 ```
 - Получить ключ API Геокодера можно в [кабинете разработчика Яндекс](https://yandex.ru/maps-api/console).
@@ -142,23 +143,15 @@ Parcel будет следить за файлами в каталоге `bundle
 **Сбросьте кэш браузера <kbd>Ctrl-F5</kbd>.** Браузер при любой возможности старается кэшировать файлы статики: CSS, картинки и js-код. Порой это приводит к странному поведению сайта, когда код уже давно изменился, но браузер этого не замечает и продолжает использовать старую закэшированную версию. В норме Parcel решает эту проблему самостоятельно. Он следит за пересборкой фронтенда и предупреждает JS-код в браузере о необходимости подтянуть свежий код. Но если вдруг что-то у вас идёт не так, то начните ремонт со сброса браузерного кэша, жмите <kbd>Ctrl-F5</kbd>.
 
 
-## Как запустить prod-версию сайта
+## Деплой на сервер
 
-Собрать фронтенд:
+Сборка фронтенда (Parcel) и бэкенда (Django + Gunicorn) происходит в отдельных Docker-образах. Nginx и PostgreSQL работают на хосте (должны быть настроены на сервере), вне контейнеров.
 
-```sh
-./node_modules/.bin/parcel build bundles-src/index.js --dist-dir bundles --public-url="./"
-```
-
-Настроить бэкенд: создать файл `.env` в каталоге `star_burger/` со следующими настройками:
-
+Добавьте в `.env` следующие настройки:
 - `DEBUG` — дебаг-режим. Поставьте `False`.
-- `SECRET_KEY` — секретный ключ проекта. Он отвечает за шифрование на сайте. Например, им зашифрованы все пароли на вашем сайте.
 - `ALLOWED_HOSTS` — [см. документацию Django](https://docs.djangoproject.com/en/5.2/ref/settings/#allowed-hosts)
 
-## Автоматизация деплоя
-
-Для быстрого обновления кода создайте исполняемый деплойный bash скрипт `deploy_star_burger.sh` со следующим содержимым:
+Для быстрого деплоя создайте исполняемый bash скрипт `deploy_star_burger.sh` со следующим содержимым:
 
 ```
 #!/bin/bash
@@ -167,63 +160,33 @@ set -e
 
 cd /opt/star-burger
 
-source .env
-
-echo "Обновление кода из репозитория..."
+echo "== Обновление кода из репозитория =="
 git pull
 
-COMMIT_HASH_SHORT=$(git rev-parse --short HEAD)
-echo "Текущий коммит: $COMMIT_HASH_SHORT"
+echo "== Сборка фронтенда =="
+docker build -f Dockerfile.frontend -t star-burger-frontend .
 
-echo "Установка Python-зависимостей..."
-source venv/bin/activate
-pip install --no-input -r requirements.txt
+echo "== Сборка Django-образа =="
+docker build \
+  --build-context frontend=docker-image://star-burger-frontend \
+  --secret id=env,src=.env \
+  -t star-burger-backend .
 
-echo "Установка Node.js-зависимостей..."
-npm ci --dev --no-progress
+echo "== Выкладка статики на хост для Nginx =="
+rm -rf /var/www/frontend/staticfiles
+mkdir -p /var/www/frontend
+docker run --rm -v /var/www/frontend:/output star-burger-backend \
+    cp -r /app/staticfiles /output/
+chmod -R 755 /var/www/frontend
 
-echo "Сборка JS-кода..."
-./node_modules/.bin/parcel build bundles-src/index.js --dist-dir bundles --public-url="./"
+echo "== Применение миграций =="
+docker compose run --rm web python manage.py migrate --noinput
 
-echo "борка статики Django..."
-python manage.py collectstatic --noinput
+echo "== Перезапуск контейнеров =="
+docker compose up -d
 
-echo "Применение миграций базы данных..."
-python manage.py migrate --noinput
-
-echo "Перезапуск Gunicorn..."
-systemctl restart star-burger
-
-echo "Деплой успешно завершён!"
-
-echo "Отправка отчёта о деплое в Rollbar..."
-
-LOCAL_USERNAME=$(whoami)
-
-curl -s -H "X-Rollbar-Access-Token: $ROLLBAR_ACCESS_TOKEN" \
-     -H "Content-Type: application/json" \
-     -X POST 'https://api.rollbar.com/api/1/deploy' \
-     -d "{
-         \"environment\": \"$ROLLBAR_ENVIRONMENT\",
-         \"revision\": \"$COMMIT_HASH_SHORT\",
-         \"local_username\": \"$LOCAL_USERNAME\",
-         \"comment\": \"Deployment from deploy script\",
-         \"status\": \"succeeded\"
-     }"
-
-echo "Отчёт отправлен в Rollbar"
+echo "== Деплой успешно завершён! =="
 ```
-
-Данный скрипт:
--  Обновляет код репозитория
--  Устанавливает библиотеки
-    -  для Python
-    -  для Node.js
--  Пересобирает JS-код
--  Пересобирает статику Django
--  Накатывает миграции
--  Перезапускает сервисы Gunicorn
--  Отправляет отчет о деплое в Rollbar
 
 Сделайте файл исполняемым:
 
