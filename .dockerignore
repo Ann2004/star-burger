@@ -1,0 +1,11 @@
+.git
+.gitignore
+venv
+node_modules
+.parcel-cache
+__pycache__
+*.pyc
+.env
+media
+staticfiles
+bundles

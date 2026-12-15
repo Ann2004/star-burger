@@ -1,0 +1,13 @@
+version: '3.8'
+
+services:
+  web:
+    image: star-burger-backend
+    container_name: star_burger_web
+    restart: always
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./media:/app/media

@@ -19,6 +19,9 @@ YANDEX_GEOCODER_API_KEY = env('YANDEX_GEOCODER_API_KEY')
 
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', ['127.0.0.1', 'localhost'])
 
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+CSRF_TRUSTED_ORIGINS = ['https://mmwebportal.ru', 'https://stardvmnburger.ru']
+
 INSTALLED_APPS = [
     'foodcartapp.apps.FoodcartappConfig',
     'restaurateur.apps.RestaurateurConfig',
@@ -47,7 +50,7 @@ MIDDLEWARE = [
 ]
 
 ROLLBAR = {
-    'access_token': os.getenv('ROLLBAR_ACCESS_TOKEN', ''),
+    'access_token': os.getenv('ROLLBAR_ACCESS_TOKEN'),
     'environment': os.getenv('ROLLBAR_ENVIRONMENT', 'development'),
     'code_version': os.getenv('GIT_SHA', '1.0.0'),
     'root': BASE_DIR,
@@ -114,10 +117,10 @@ MEDIA_URL = '/media/'
 
 DATABASES = {
     'default': dj_database_url.config(
-        default=env('DB_URL'),
+        default=os.getenv('DB_URL'),
         conn_max_age=600,
         conn_health_checks=True,
-    )
+    ),
 }
 
 AUTH_PASSWORD_VALIDATORS = [
